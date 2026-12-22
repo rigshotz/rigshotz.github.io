@@ -10,4 +10,4 @@ Scroll-driven 3D portfolio site for Rig.Shotz Photography: plain HTML, CSS and J
 - `assets/tex`: smaller images used by the 3D scenes
 - `assets/vendor`: bundled libraries
 
-To preview locally, run `python3 -m http.server` in this folder and open http://localhost:8000. To publish it free, turn on GitHub Pages under Settings > Pages and deploy from the `main` branch root.
+To preview locally, run `python3 -m http.server` in this folder and open http://localhost:8000. Live at https://rigshotz.github.io via GitHub Pages; every push to `main` redeploys it.
