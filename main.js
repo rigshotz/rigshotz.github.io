@@ -65,7 +65,7 @@ function initHero() {
   catch (e) { root.classList.add('no-gl'); return; }
   glOK = true;
   renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
-  const BG = new THREE.Color('#0e0c0a');
+  const BG = new THREE.Color('#000000');
   renderer.setClearColor(BG);
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(BG, 5, MOBILE ? 18 : 24);
@@ -93,7 +93,7 @@ function initHero() {
   const rows = Math.ceil(N / COLS);
   const gridW = COLS * (CW + GAP), gridH = rows * (CH + GAP);
   for (let i = 0; i < N; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: '#2a251f', toneMapped: false, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: '#1c1c1c', toneMapped: false, side: THREE.DoubleSide });
     coverTex(P(FRAMES[i]), CW / CH, mat);
     const m = new THREE.Mesh(geo, mat);
     m.scale.set(CW, CH, 1);
@@ -106,7 +106,7 @@ function initHero() {
     scene.add(m);
   }
   const ZEND = planes[N - 1].tun.z - (MOBILE ? 13 : 10);
-  const endMat = new THREE.MeshBasicMaterial({ color: '#2a251f', toneMapped: false });
+  const endMat = new THREE.MeshBasicMaterial({ color: '#1c1c1c', toneMapped: false });
   coverTex(`assets/photos/${HERO_END}.webp`, 2 / 3, endMat);
   const endPlane = new THREE.Mesh(geo, endMat);
   endPlane.scale.set(4, 6, 1); endPlane.position.set(0, 0, ZEND);
