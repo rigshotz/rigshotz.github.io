@@ -1,4 +1,6 @@
 import * as THREE from './assets/vendor/three.module.min.js';
+import { RoomEnvironment } from './assets/vendor/RoomEnvironment.js';
+import { RoundedBoxGeometry } from './assets/vendor/RoundedBoxGeometry.js';
 
 const gsap = window.gsap, ScrollTrigger = window.ScrollTrigger;
 gsap.registerPlugin(ScrollTrigger);
@@ -20,16 +22,16 @@ const FRAMES = [
   '527293943762993152','591718281565822989','546973921324523532','527964910456184856','591718288237314053',
   '527294240620371975','591718285547094021'
 ];
-const RING = [
-  ['598049605623422999','Family portrait in autumn light'],['598049640865587217','Professional headshot in a navy suit'],
-  ['593984373278531589','Smiling baby in a knit hat'],['546973922738389004','Prom couple under red leaves'],
-  ['586566580716437511','Basketball jump shot'],['595262802035654669','Mother and baby against a blue sky'],
-  ['593984370534957060','Outdoor portrait of a woman in denim'],['527964938138730518','Graduation day on campus'],
-  ['546973926801637385','Prom group in gowns'],['598049602372739089','Baby looking over a parent’s shoulder'],
-  ['591718284240855041','Friends at a street festival'],['593984374751215621','Sisters on a park bench'],
-  ['546973920262782988','Prom portrait with sunglasses'],['586566582171164681','Basketball celebration'],
-  ['527293882951393292','Little girl in a sparkling dress'],['595262803180560392','Father and baby on a sunny field'],
+const SLIDES = [
+  ['595262800490627085','Family of four on an open field at golden hour'],['546973922738389004','Prom couple under red leaves'],
+  ['598049640865587217','Professional headshot in a navy suit'],['586566582171164681','Jump shot on an outdoor court'],
+  ['593984373278531589','Smiling baby in a knit hat'],['546973926801637385','Prom group in gowns'],
+  ['591718284240855041','Street food at a summer festival'],['598049605623422999','Family portrait in autumn light'],
+  ['527964938138730518','Friends under the cherry blossoms'],['586566580716437511','Basketball drive in a red jersey'],
+  ['546973920262782988','Prom portrait with sunglasses'],['595262803180560392','Father and baby on a sunny field'],
 ];
+// portrait screens open on a portrait frame so the camera's vertical screen is filled
+if (window.matchMedia('(max-aspect-ratio: 9/10)').matches) { const t = SLIDES[0]; SLIDES[0] = SLIDES[7]; SLIDES[7] = t; }
 
 /* ---------------- smooth scroll ---------------- */
 let lenis = null;
@@ -243,29 +245,234 @@ if (!RM) {
   slabs.slice(0, -2).forEach((s, i) => tl.to(s, { opacity: 0, duration: 0.5 }, i + 1.5));
 }
 
-/* ---------------- 3D ring gallery ---------------- */
-const ring = document.getElementById('ring');
-RING.forEach(([id, alt], i) => {
+/* ---------------- 3D camera -> back screen -> slideshow ---------------- */
+const cam = { p: 0, target: 0, active: false, idx: 0, ok: false };
+const show = document.getElementById('show');
+const showSlides = document.getElementById('showSlides');
+const showCount = document.getElementById('showCount');
+const showCap = document.getElementById('showCap');
+const camHead = document.getElementById('camHead');
+const camCanvas = document.getElementById('camGL');
+const shutter = document.getElementById('shutter');
+const blades = shutter.querySelectorAll('span');
+const NS = SLIDES.length;
+const pad2 = n => String(n).padStart(2, '0');
+
+SLIDES.forEach(([id, alt], i) => {
+  const im = document.createElement('img');
+  im.src = `assets/photos/${id}.webp`; im.alt = alt; im.decoding = 'async';
+  if (i > 1) im.loading = 'lazy';
+  if (i === 0) im.className = 'on';
+  showSlides.appendChild(im);
   const b = document.createElement('button');
-  b.className = 'card'; b.type = 'button'; b.dataset.full = `assets/photos/${id}.webp`;
-  b.setAttribute('aria-label', `Open photo: ${alt}`);
+  b.type = 'button'; b.dataset.full = `assets/photos/${id}.webp`; b.setAttribute('aria-label', `Open photo: ${alt}`);
   b.innerHTML = `<img src="${P(id)}" alt="${alt}" loading="lazy" decoding="async">`;
-  ring.appendChild(b);
+  document.getElementById('camGrid').appendChild(b);
 });
-const cards = [...ring.children];
-const ringState = { rot: 0, vel: 0, tx: 0, ty: 0 };
-function layoutRing() {
-  const cw = ring.clientWidth, n = cards.length, R = (cw / (2 * Math.tan(Math.PI / n))) * 1.12;
-  ringState.R = R;
-  cards.forEach((c, i) => { c.style.transform = `rotateY(${i * 360 / n}deg) translateZ(${R}px)`; });
+const slideEls = [...showSlides.children];
+showCap.textContent = SLIDES[0][1];
+
+function setSlide(i, blink) {
+  if (i === cam.idx) return;
+  const swap = () => {
+    slideEls[cam.idx].classList.remove('on');
+    cam.idx = i;
+    slideEls[i].classList.add('on');
+    showCount.textContent = `${pad2(i + 1)} / ${pad2(NS)}`;
+    showCap.textContent = SLIDES[i][1];
+  };
+  if (!blink) { swap(); return; }
+  gsap.killTweensOf(blades);
+  gsap.timeline()
+    .to(blades, { scaleY: 1, duration: 0.08, ease: 'power2.in' })
+    .call(swap)
+    .to(blades, { scaleY: 0, duration: 0.16, ease: 'power2.out', delay: 0.03 });
 }
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const seg = (p, a, b) => clamp01((p - a) / (b - a));
+const eio = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const lerp = (a, b, t) => a + (b - a) * t;
+const HANDOFF = [0.42, 0.45], SHOW0 = 0.47, SHOW1 = 0.97;
+
+let camFrame = () => {};
+function initCam() {
+  let r;
+  try { r = new THREE.WebGLRenderer({ canvas: camCanvas, antialias: true, alpha: false, powerPreference: 'high-performance' }); }
+  catch (e) { root.classList.add('no-gl'); return; }
+  cam.ok = true;
+  r.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
+  r.setClearColor(0x000000);
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.05;
+  const scene = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(r);
+  scene.environment = pm.fromScene(new RoomEnvironment(r), 0.04).texture;
+  const view = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
+  const TAN = Math.tan(THREE.MathUtils.degToRad(17.5));
+
+  // lights: soft key + cool white rim so a black body reads against black
+  const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, 4, 5); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xffffff, 2.4); rim.position.set(-4, 3, -5); scene.add(rim);
+  const rim2 = new THREE.DirectionalLight(0xffffff, 1.2); rim2.position.set(5, -1, -3); scene.add(rim2);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x111111, 0.35));
+
+  // materials
+  const leather = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.78, metalness: 0.05 });
+  const plate = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.32, metalness: 0.75 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.9, metalness: 0 });
+  const silver = new THREE.MeshStandardMaterial({ color: 0xcfcfcf, roughness: 0.22, metalness: 1 });
+  const gloss = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.12, metalness: 0.4 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0a0d14, roughness: 0.04, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, reflectivity: 1 });
+  const knurl = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 8; const x = c.getContext('2d');
+    for (let i = 0; i < 64; i++) { x.fillStyle = i % 2 ? '#2a2a2a' : '#0c0c0c'; x.fillRect(i * 4, 0, 4, 8); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(3, 1); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const ridged = new THREE.MeshStandardMaterial({ map: knurl, roughness: 0.6, metalness: 0.3 });
+
+  const g = new THREE.Group(); scene.add(g);
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; };
+  const RB = (w, h, d, rad, s = 4) => new RoundedBoxGeometry(w, h, d, s, rad);
+  const CY = (rt, rb, h, s = 64) => new THREE.CylinderGeometry(rt, rb, h, s);
+  const H = Math.PI / 2;
+
+  // body, top plate, EVF hump, grip
+  add(RB(3.2, 1.95, 0.82, 0.16), leather, 0, 0, 0);
+  add(RB(3.22, 0.42, 0.86, 0.12), plate, 0, 0.8, 0);
+  add(RB(1.12, 0.56, 0.92, 0.12), plate, -0.35, 1.18, 0.0);
+  add(RB(0.84, 0.44, 0.24, 0.1), rubber, -0.35, 1.18, 0.5);
+  add(new THREE.PlaneGeometry(0.46, 0.22), gloss, -0.35, 1.18, 0.625);
+  add(RB(0.82, 1.9, 0.72, 0.3, 6), leather, 1.16, -0.02, -0.52);
+  // lens
+  add(CY(0.84, 0.84, 0.1), silver, -0.35, -0.04, -0.46, H);
+  add(CY(0.78, 0.8, 0.5), plate, -0.35, -0.04, -0.75, H);
+  add(CY(0.8, 0.8, 0.46), ridged, -0.35, -0.04, -1.2, H);
+  add(CY(0.76, 0.78, 0.34), leather, -0.35, -0.04, -1.6, H);
+  add(CY(0.8, 0.76, 0.08), plate, -0.35, -0.04, -1.8, H);
+  add(new THREE.TorusGeometry(0.66, 0.035, 12, 64), silver, -0.35, -0.04, -1.84);
+  add(new THREE.CircleGeometry(0.64, 64), glass, -0.35, -0.04, -1.82, 0, Math.PI);
+  add(new THREE.CircleGeometry(0.28, 48), new THREE.MeshPhysicalMaterial({ color: 0x1a2236, roughness: 0.02, metalness: 0.6, clearcoat: 1 }), -0.35, -0.04, -1.825, 0, Math.PI);
+  // dials, shutter button, lugs
+  add(CY(0.3, 0.3, 0.18, 48), ridged, 0.72, 1.1, 0.1);
+  add(CY(0.24, 0.24, 0.16, 48), ridged, 1.22, 1.08, 0.18);
+  add(CY(0.15, 0.15, 0.1), silver, 1.2, 0.98, -0.5);
+  add(new THREE.TorusGeometry(0.19, 0.035, 10, 40), plate, 1.2, 0.95, -0.5, H);
+  add(CY(0.26, 0.26, 0.14, 48), ridged, -1.15, 1.08, 0.05);
+  [-1.63, 1.63].forEach(x => add(new THREE.TorusGeometry(0.09, 0.028, 8, 24), silver, x, 0.72, 0, 0, H));
+  // back: thumb rest, control dial, buttons
+  add(RB(0.5, 0.42, 0.1, 0.05), rubber, 1.22, 0.5, 0.44);
+  add(new THREE.TorusGeometry(0.22, 0.05, 12, 40), ridged, 1.2, -0.25, 0.44);
+  add(CY(0.12, 0.12, 0.06), plate, 1.2, -0.25, 0.44, H);
+  [[1.2, 0.12], [1.2, -0.68], [0.92, -0.8], [1.45, -0.8], [0.95, 0.72], [-1.3, 0.72]].forEach(([x, y]) => add(CY(0.07, 0.07, 0.06, 24), plate, x, y, 0.43, H));
+  // brand mark on the hump
+  new THREE.TextureLoader().load('assets/logo/rp-mark-sm.png', t => { t.colorSpace = THREE.SRGBColorSpace;
+    add(new THREE.PlaneGeometry(0.44, 0.29), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false }), -0.35, 1.2, -0.465, 0, Math.PI); });
+
+  // back screen
+  const SW = 1.92, SH = 1.28, SX = -0.32, SY = -0.12, SZ = 0.476;
+  add(RB(SW + 0.14, SH + 0.14, 0.06, 0.05), gloss, SX, SY, 0.44);
+  const sc = document.createElement('canvas');
+  const sctx = sc.getContext('2d');
+  const sTex = new THREE.CanvasTexture(sc); sTex.colorSpace = THREE.SRGBColorSpace; sTex.anisotropy = 8;
+  const screen = add(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: sTex, toneMapped: false }), SX, SY, SZ);
+  const firstImg = new Image(); firstImg.src = `assets/photos/${SLIDES[0][0]}.webp`;
+
+  let dEnd = 2, dStart = 10, aspect = 1, vert = false, VSW = SW, VSH = SH;
+  const sp = new THREE.Vector3();
+  function wrapLines(text, maxW) {
+    const words = text.split(' '), out = []; let line = '';
+    words.forEach(w => { const t = line ? line + ' ' + w : w; if (sctx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; });
+    out.push(line); return out;
+  }
+  function paintScreen() {
+    // the part of the screen that exactly fills the viewport at the end of the zoom
+    const TW = MOBILE ? 1800 : 2600, TH = Math.round(TW / 1.5);
+    sc.width = TW; sc.height = TH;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, TW, TH);
+    // in vertical mode the body is rolled 90deg, so paint in a rotated frame
+    const VW = vert ? TH : TW, VH = vert ? TW : TH;
+    if (vert) sctx.setTransform(0, 1, -1, 0, TW, 0);
+    const fh = (2 * dEnd * TAN) / VSH, fw = (2 * dEnd * TAN * aspect) / VSW;
+    const rw = fw * VW, rh = fh * VH, rx = (VW - rw) / 2, ry = (VH - rh) / 2;
+    const k = rw / innerWidth;
+    if (firstImg.complete && firstImg.naturalWidth) {
+      const s = Math.min(rw / firstImg.naturalWidth, rh / firstImg.naturalHeight);
+      const w = firstImg.naturalWidth * s, h = firstImg.naturalHeight * s;
+      sctx.drawImage(firstImg, rx + (rw - w) / 2, ry + (rh - h) / 2, w, h);
+    }
+    // mirror the DOM playback UI so the hand-off is seamless
+    const box = show.getBoundingClientRect();
+    show.querySelectorAll('.show__ui>span').forEach(el => {
+      const b = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      sctx.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
+      if ('letterSpacing' in sctx) sctx.letterSpacing = `${(parseFloat(cs.letterSpacing) || 0) * k}px`;
+      sctx.fillStyle = '#fff'; sctx.textBaseline = 'top';
+      let x = rx + (b.left - box.left) * k; const y = ry + (b.top - box.top) * k;
+      let txt = el.textContent.trim();
+      if (cs.textTransform === 'uppercase') txt = txt.toUpperCase();
+      if (el.classList.contains('show__tl')) {
+        const tri = 9 * k, cy = y + b.height * k / 2;
+        sctx.beginPath(); sctx.moveTo(x, cy - 6 * k); sctx.lineTo(x + tri, cy); sctx.lineTo(x, cy + 6 * k); sctx.fill();
+        x += tri + (parseFloat(cs.columnGap) || 0) * k;
+        sctx.textBaseline = 'middle'; sctx.fillText(txt, x, cy); return;
+      }
+      const lh = (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.6) * k;
+      const lines = wrapLines(txt, b.width * k + 2);
+      lines.forEach((ln, n) => sctx.fillText(ln, x, y + n * lh + (lh - parseFloat(cs.fontSize) * k) / 2));
+    });
+    sTex.needsUpdate = true;
+  }
+  function resize() {
+    const w = camCanvas.clientWidth, h = camCanvas.clientHeight;
+    r.setSize(w, h, false); aspect = w / h; view.aspect = aspect; view.updateProjectionMatrix();
+    vert = aspect < 0.9;
+    VSW = vert ? SH : SW; VSH = vert ? SW : SH;
+    sp.set(vert ? -SY : SX, vert ? SX : SY, SZ);
+    dEnd = Math.min(VSH / (2 * TAN), VSW / (2 * TAN * aspect)) * 0.995;
+    const bw = vert ? 2.9 : 3.8, bh = vert ? 3.8 : 2.9;
+    const fitW = bw / ((vert ? 0.82 : 0.6) * 2 * TAN * aspect), fitH = bh / ((vert ? 0.62 : 0.62) * 2 * TAN);
+    dStart = Math.max(fitW, fitH);
+    paintScreen();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  firstImg.onload = paintScreen;
+  document.fonts && document.fonts.ready.then(paintScreen);
+
+  const look = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
+  const tilt = { x: 0, y: 0 };
+  camFrame = () => {
+    const p = cam.p, t = performance.now() / 1000;
+    const e = eio(seg(p, 0.0, 0.26)), z = eio(seg(p, 0.30, 0.44));
+    const calm = 1 - z;
+    tilt.x += (mouse.y * 0.12 - tilt.x) * 0.05; tilt.y += (mouse.x * 0.2 - tilt.y) * 0.05;
+    g.position.set(lerp(2.4, 0, e), lerp(-2.8, 0, e) + Math.sin(t * 1.1) * 0.06 * calm, lerp(-3.5, 0, e));
+    g.rotation.set(lerp(0.4, 0, e) + (tilt.x + Math.sin(t * 0.8) * 0.03) * calm,
+                   lerp(Math.PI + 0.8, 0, e) + (tilt.y + Math.sin(t * 0.6) * 0.04) * calm,
+                   lerp(-0.28, vert ? Math.PI / 2 : 0, e));
+    // camera: frame the body, then dolly straight into the screen
+    from.set(0, 0.12, dStart); to.set(sp.x, sp.y, sp.z + dEnd);
+    view.position.lerpVectors(from, to, z);
+    look.set(lerp(0, sp.x, z), lerp(0.08, sp.y, z), lerp(0, sp.z, z));
+    view.lookAt(look);
+    camHead.style.opacity = 1 - seg(p, 0.06, 0.18);
+    camHead.style.transform = `translateY(${-seg(p, 0.06, 0.18) * 40}px)`;
+    const h = seg(p, HANDOFF[0], HANDOFF[1]);
+    show.style.opacity = h; show.classList.toggle('is-on', h > 0);
+    if (h < 1) r.render(scene, view);
+    // slideshow driven by scroll, shutter blink between frames
+    const i = p < HANDOFF[1] ? 0 : Math.min(NS - 1, Math.floor(seg(p, SHOW0, SHOW1) * NS));
+    setSlide(i, h >= 1);
+  };
+}
+
 if (!RM) {
-  layoutRing(); window.addEventListener('resize', layoutRing);
-  ScrollTrigger.create({
-    trigger: '.gallery__pin', start: 'top top', end: () => '+=' + innerHeight * (MOBILE ? 2 : 2.6), pin: true, scrub: true,
-    onUpdate: s => { ringState.target = -s.progress * 360 * 1.25; }
+  initCam();
+  if (cam.ok) ScrollTrigger.create({
+    trigger: '.cam__pin', start: 'top top', end: () => '+=' + innerHeight * (MOBILE ? 8 : 9), pin: true,
+    onUpdate: s => { cam.target = s.progress; },
   });
-  ringState.target = 0;
+  ScrollTrigger.create({ trigger: '.cam', start: 'top bottom', end: 'bottom top', onToggle: s => { cam.active = s.isActive; if (s.isActive) camFrame(); } });
 }
 
 /* ---------------- Proof ---------------- */
@@ -295,16 +502,14 @@ document.querySelectorAll('.magnetic').forEach(b => {
 /* ---------------- Lightbox ---------------- */
 const lb = document.getElementById('lightbox'), lbImg = lb.querySelector('img');
 let lastFocus = null;
-ring.addEventListener('click', e => {
-  const c = e.target.closest('.card'); if (!c) return;
-  lastFocus = c; lbImg.src = c.dataset.full; lbImg.alt = c.querySelector('img').alt; lb.hidden = false; lenis && lenis.stop(); lb.querySelector('button').focus();
-});
+function openLb(src, alt, from) { lastFocus = from; lbImg.src = src; lbImg.alt = alt; lb.hidden = false; lenis && lenis.stop(); lb.querySelector('button').focus(); }
+document.getElementById('showOpen').addEventListener('click', e => { const [id, alt] = SLIDES[cam.idx]; openLb(`assets/photos/${id}.webp`, alt, e.currentTarget); });
+document.getElementById('camGrid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) openLb(b.dataset.full, b.querySelector('img').alt, b); });
 function closeLb() { lb.hidden = true; lenis && lenis.start(); lastFocus && lastFocus.focus(); }
 lb.addEventListener('click', e => { if (e.target === lb || e.target.closest('.lightbox__close')) closeLb(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !lb.hidden) closeLb(); });
 
 /* ---------------- single ticker ---------------- */
-let lastScroll = window.scrollY;
 gsap.ticker.add(() => {
   if (!RM) {
     hero.p += (hero.target - hero.p) * 0.12;
@@ -312,13 +517,9 @@ gsap.ticker.add(() => {
     const heroVisible = window.scrollY < innerHeight * ((MOBILE ? 3.5 : 5) + 1.05);
     if (heroVisible) heroDom(hero.p);
     if (renderHero && glOK && heroVisible) renderHero();
-    // ring: scrubbed rotation + velocity lean + pointer tilt (additive)
-    const sy = window.scrollY, v = sy - lastScroll; lastScroll = sy;
-    ringState.vel += (Math.max(-40, Math.min(40, v)) - ringState.vel) * 0.1;
-    ringState.rot += ((ringState.target || 0) - ringState.rot) * 0.1;
-    ringState.tx += (mouse.y * -6 - ringState.tx) * 0.06;
-    ringState.ty += (mouse.x * 10 - ringState.ty) * 0.06;
-    ring.style.transform = `translateZ(${-(ringState.R || 0)}px) rotateX(${-6 + ringState.tx + ringState.vel * 0.12}deg) rotateY(${ringState.rot + ringState.ty}deg) skewX(${ringState.vel * -0.15}deg)`;
+    cam.p += (cam.target - cam.p) * 0.12;
+    if (Math.abs(cam.target - cam.p) < 0.0001) cam.p = cam.target;
+    if (cam.active) camFrame();
   }
 });
 

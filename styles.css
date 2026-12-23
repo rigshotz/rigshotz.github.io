@@ -119,16 +119,31 @@ a{color:inherit}
 .slab:nth-child(2){background:var(--surface-2)}
 .slab:nth-child(4){background:var(--surface-2)}
 
-/* gallery ring */
-.gallery{position:relative}
-.gallery__pin{height:100vh;position:relative;overflow:hidden;display:flex;flex-direction:column}
-.gallery__head{padding:clamp(5rem,12vh,7rem) var(--gutter) 0;text-align:center;position:relative;z-index:2}
-.gallery__hint{margin-top:.5rem;font-size:var(--t-caption);color:var(--muted);letter-spacing:var(--tr-wide);text-transform:uppercase}
-.ring-wrap{flex:1;perspective:1400px;perspective-origin:50% 40%;display:flex;align-items:center;justify-content:center}
-.ring{position:relative;width:var(--cw);height:calc(var(--cw)*1.4);transform-style:preserve-3d;will-change:transform;--cw:clamp(170px,19vw,290px)}
-.card{position:absolute;inset:0;border-radius:12px;overflow:hidden;backface-visibility:hidden;cursor:pointer;border:0;padding:0;background:var(--surface);transition:filter .3s}
-.card img{width:100%;height:100%;object-fit:cover;pointer-events:none;transition:transform .5s}
-.card:hover img,.card:focus-visible img{transform:scale(1.06)}
+/* camera -> slideshow */
+.cam{position:relative}
+.cam__pin{height:100vh;position:relative;overflow:hidden;background:var(--bg)}
+#camGL{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cam__head{position:absolute;left:0;right:0;top:clamp(5rem,13vh,8rem);text-align:center;padding:0 var(--gutter);z-index:2;pointer-events:none}
+.cam__hint{margin-top:.6rem;font-size:var(--t-caption);color:var(--muted);letter-spacing:var(--tr-wide);text-transform:uppercase}
+.show{position:absolute;inset:0;z-index:3;background:#000;opacity:0;visibility:hidden}
+.show.is-on{visibility:visible}
+.show__slides img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transform:scale(1.04);transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}
+.show__slides img.on{opacity:1;transform:scale(1)}
+.show__ui{position:absolute;inset:0;pointer-events:none;font-family:var(--f-text);font-weight:700;font-size:var(--t-caption);letter-spacing:var(--tr-wide);color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.show__ui>span{position:absolute}
+.show__tl{left:var(--gutter);top:clamp(5rem,11vh,6.5rem);display:flex;align-items:center;gap:.6rem}
+.show__play{width:0;height:0;border-left:9px solid #fff;border-top:6px solid transparent;border-bottom:6px solid transparent}
+.show__tr{right:var(--gutter);top:clamp(5rem,11vh,6.5rem);font-variant-numeric:tabular-nums}
+.show__bl{left:var(--gutter);bottom:clamp(1.5rem,5vh,2.75rem);max-width:60%;text-transform:uppercase;font-weight:500}
+.show__br{right:var(--gutter);bottom:clamp(1.5rem,5vh,2.75rem);font-family:var(--f-display);font-weight:400;letter-spacing:.32em}
+.show__open{position:absolute;inset:15% 10%;background:none;border:0;cursor:zoom-in}
+.shutter{position:absolute;inset:0;pointer-events:none;z-index:2}
+.shutter span{position:absolute;left:0;right:0;height:50.5%;background:#000;transform:scaleY(0)}
+.shutter span:first-child{top:0;transform-origin:50% 0}
+.shutter span:last-child{bottom:0;transform-origin:50% 100%}
+.cam__grid{display:none}
+.cam__grid button{border:0;padding:0;background:var(--surface);border-radius:10px;overflow:hidden;cursor:pointer;aspect-ratio:4/5}
+.cam__grid img{width:100%;height:100%;object-fit:cover;display:block}
 
 /* proof */
 .proof{padding:clamp(4rem,10vh,7rem) 0;overflow:hidden}
@@ -175,7 +190,7 @@ a{color:inherit}
   .nav__links{display:none}
   .hud__bottom{gap:.9rem;flex-wrap:wrap}
   .hud__top{left:2rem}
-  .ring{--cw:clamp(120px,34vw,170px)}
+  .show__bl{max-width:55%}
   .slab{grid-template-rows:46% 54%}
   .slab__body{gap:.6rem;justify-content:flex-start;padding:1.1rem 1.25rem}
   .slab__body .tags{display:none}
@@ -189,7 +204,8 @@ a{color:inherit}
 .rm .sweep .w{opacity:1}
 .rm .services{height:auto}.rm .stack{height:auto}
 .rm .slab{position:relative;left:auto;right:auto;margin-bottom:1.5rem;height:80vh}
-.rm .gallery__pin{height:auto}
-.rm .ring-wrap{perspective:none}
-.rm .ring{transform:none!important;width:auto;height:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;padding:2rem var(--gutter)}
-.rm .card{position:relative;aspect-ratio:5/7;transform:none!important}
+.rm .cam__pin,.no-gl .cam__pin{height:auto;padding:clamp(5rem,12vh,7rem) 0 3rem}
+.rm #camGL,.rm .show,.no-gl #camGL,.no-gl .show{display:none}
+.rm .cam__head,.no-gl .cam__head{position:relative;top:auto}
+.rm .cam__hint,.no-gl .cam__hint{display:none}
+.rm .cam__grid,.no-gl .cam__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;padding:2rem var(--gutter) 0}

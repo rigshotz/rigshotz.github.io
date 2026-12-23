@@ -3,7 +3,7 @@ I’m a solo photographer with 3 years in the photography business, specializing
 
 ## Website
 
-Scroll-driven 3D portfolio site for Rig.Shotz Photography: plain HTML, CSS and JavaScript (Three.js, GSAP ScrollTrigger, Lenis), with no build step.
+Scroll-driven 3D portfolio site for Rig.Shotz Photography: plain HTML, CSS and JavaScript (Three.js, GSAP ScrollTrigger, Lenis; the gallery is a 3D mirrorless camera that zooms into its screen and becomes a slideshow), with no build step.
 
 - `index.html`, `styles.css`, `main.js`: the page
 - `assets/photos`: full-size portfolio images

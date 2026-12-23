@@ -128,15 +128,27 @@
   </div>
 </section>
 
-<!-- BEAT 4: 3D carousel gallery -->
-<section class="gallery" id="gallery">
-  <div class="gallery__pin">
-    <div class="gallery__head">
+<!-- BEAT 4: 3D camera -> screen -> slideshow -->
+<section class="cam" id="gallery" aria-label="Selected work">
+  <div class="cam__pin">
+    <canvas id="camGL" aria-hidden="true"></canvas>
+    <div class="cam__head" id="camHead">
       <p class="eyebrow">Selected work</p>
-      <h2 class="h2">Spin the <span class="accent">reel.</span></h2>
-      <p class="gallery__hint">Scroll to rotate · tap a frame to open</p>
+      <h2 class="h2">Straight off <span class="accent">the camera.</span></h2>
+      <p class="cam__hint">Keep scrolling to look through the screen</p>
     </div>
-    <div class="ring-wrap"><div class="ring" id="ring"></div></div>
+    <div class="show" id="show" aria-live="polite">
+      <div class="show__slides" id="showSlides"></div>
+      <div class="show__ui" aria-hidden="true">
+        <span class="show__tl"><span class="show__play"></span>PLAYBACK</span>
+        <span class="show__tr" id="showCount">01 / 12</span>
+        <span class="show__bl" id="showCap"></span>
+        <span class="show__br">RIG.SHOTZ</span>
+      </div>
+      <div class="shutter" id="shutter" aria-hidden="true"><span></span><span></span></div>
+      <button class="show__open" id="showOpen" type="button" aria-label="Open this photo full size"></button>
+    </div>
+    <div class="cam__grid" id="camGrid"></div>
   </div>
 </section>
 
